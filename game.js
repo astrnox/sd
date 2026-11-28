@@ -1,5 +1,5 @@
 /* =========================================================
-   查无此人 · NO SUCH PERSON —— 纯前端光影潜行游戏 (Build 2.0)
+   查无此人 · NO SUCH PERSON —— 纯前端光影潜行游戏 (Build 2.4)
    主题 v4.0：被统计抹除的人——活着，但不在任何记录里。
    核心：静止贴黑砖即"抹除可识别性"；注视者因你消失而愣住；出口即登记。
 
@@ -16,6 +16,17 @@
 
   /* ------------------------- 常量 ------------------------- */
   const TILE = 32, ROWS = 17, VIEW_W = 960, VIEW_H = 544;
+  // 触屏设备（含横屏手机）降低后备缓冲分辨率：像素量 ∝ DPR²，1.5 上限比 2 少约 44% 填充。
+  // 判定按「触屏能力 + 宽度 <1400」覆盖 iPhone 横屏到 iPad 横屏（最长边 1366）；桌面窄窗口不降画质。
+  // 代价：窄窗触屏笔记本(<1400)也会降到 1.5，仅损失一点清晰度，无掉帧风险。
+  // 测试沙箱没有 innerWidth、maxTouchPoints=0，视为桌面（上限 2），避免依赖缺失导致崩溃。
+  const dprCap = () => {
+    const w = typeof window !== 'undefined' ? window.innerWidth : 0;
+    const nav = typeof navigator !== 'undefined' ? navigator : (typeof window !== 'undefined' ? window.navigator : null);
+    const touch = !!nav && (((nav.maxTouchPoints || 0) > 0) ||
+      (typeof window !== 'undefined' && 'ontouchstart' in window));
+    return (touch && typeof w === 'number' && w > 0 && w < 1400) ? 1.5 : 2;
+  };
   const GRAV = 2400, RUN = 340, ACC = 2800, FRIC = 3400;
   const JUMP_V = 790, COYOTE = 0.09, JBUF = 0.12, JCUT = 0.42;
   const DASH_V = 900, DASH_T = 0.13, DASH_CD = 0.8;
@@ -41,10 +52,10 @@
     softLine: 'rgba(255,255,255,.05)',
     player: '#000000'
   };
-  const RAY_CONE = 130, RAY_POINT = 170;
+  const RAY_CONE = 64, RAY_POINT = 72;
 
   /* 美术图像资产（Build 2.2）：AI生成可平铺纹理，裁剪去水印；失败时回退PAL纯色，file://可用 */
-  const ART = { wall: null, brick: null, ghost: null, key: null, warden: null, wallPat: null, brickPat: null };
+  const ART = { wall: null, brick: null, ghost: null, key: null, warden: null, bg: null, wallPat: null, brickPat: null };
   function loadArt() {
     if (typeof Image === 'undefined') return;   // Node 无 Image：回退纯色
     const load = (src, key, pat) => {
@@ -61,6 +72,7 @@
     load('assets/ghost.png', 'ghost', null);   // 闭眼人形刻痕
     load('assets/key.png', 'key', null);       // 记忆碎片
     load('assets/warden.png', 'warden', null); // 看守灯头
+    load('assets/bg-atmos-small.png', 'bg', null); // 标题页氛围远景（不在游戏内每帧绘制）
   }
 
   // 瓦片材质
@@ -85,6 +97,7 @@
       id: 1, name: '列名', cols: 46,
       hint: '站上黑砖，别动。眼睛闭上，光就找不到你。',
       spawn: [208, 456],   // 出生即站在第一块黑砖(col6)上：不动就会自动融合，无威胁地教会"停下"这件事
+      ghosts: [[8, 15]],   // 出生砖右侧的闭眼刻痕：给玩家一个"这里有人来过"的参照物，便于看清自己在哪
       hard: [
         [0, 15, 46, 2], [0, 0, 1, 17], [45, 0, 1, 17]
       ],
@@ -307,7 +320,7 @@
   };
 
   /* ------------------------- 状态 ------------------------- */
-  let DPR = Math.min(window.devicePixelRatio || 1, 2);
+  let DPR = Math.min(window.devicePixelRatio || 1, dprCap());
   let state = 'title';
   let level = null, levelIndex = 0, player = null;
   let cam = 0, shakeT = 0, shakeMag = 0, gameTime = 0, fx = 0;
@@ -556,8 +569,13 @@
   window.addEventListener('keyup', onKeyUp);
   el.touch.querySelectorAll('.tbtn').forEach((b) => {
     const k = b.dataset.k;
+    let pid = null;   // 记录按在这个按钮上的指针，避免多指互相覆盖
     const on = (e) => {
       e.preventDefault(); Audio.init();
+      if (pid !== null) return;
+      pid = (e.pointerId != null) ? e.pointerId : 1;
+      // 捕获指针：手指滑出按钮后仍持续收到事件，不再因 pointerleave 断掉移动（手机上很致命）
+      if (b.setPointerCapture && e.pointerId != null) { try { b.setPointerCapture(e.pointerId); } catch (err) {} }
       if (k === 'left') input.left = true;
       if (k === 'right') input.right = true;
       if (k === 'jump') { input.jump = true; input.jumpEdge = true; }
@@ -565,6 +583,8 @@
     };
     const off = (e) => {
       e.preventDefault();
+      if (pid !== null && e.pointerId != null && e.pointerId !== pid) return;  // 只响应最初那根手指
+      pid = null;
       if (k === 'left') input.left = false;
       if (k === 'right') input.right = false;
       if (k === 'jump') { input.jump = false; if (player && player.vy < -220) player.vy *= JCUT; }
@@ -572,8 +592,12 @@
     b.addEventListener('pointerdown', on);
     b.addEventListener('pointerup', off);
     b.addEventListener('pointercancel', off);
-    b.addEventListener('pointerleave', off);
+    // 不再监听 pointerleave：靠 setPointerCapture 保证滑出后仍有效
   });
+  // 全局兜底只挂"异常结束"（cancel / 失焦），不挂 pointerup——否则多点触控松开跳键会误松方向键
+  const releaseAll = () => { input.left = false; input.right = false; input.jump = false; };
+  window.addEventListener('pointercancel', releaseAll);
+  window.addEventListener('blur', releaseAll);
 
   function showTouch() {
     const touch = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
@@ -647,7 +671,8 @@
     let tMaxY = dy !== 0 ? ((dy > 0 ? (my + 1) * TILE - oy : oy - my * TILE) / Math.abs(dy)) : Infinity;
     if (isSolid(mx, my)) return 0;
     let t = 0;
-    for (let i = 0; i < 64; i++) {
+    // 最长射程 640 px ÷ TILE 32 = 20 次轴向跨越；40 步留 2× 余量
+    for (let i = 0; i < 40; i++) {
       if (tMaxX < tMaxY) { t = tMaxX; mx += stepX; tMaxX += invX; }
       else { t = tMaxY; my += stepY; tMaxY += invY; }
       if (t > maxD) return maxD;
@@ -841,6 +866,8 @@
     p.vx = 0; p.vy = 0; p.exposure = 0; p.dashT = 0; p.dashCd = 0;
     p.alive = true; p.deadT = 0; p.onGround = false; p.coyote = 0; p.jumpBuf = 0;
     p.merged = false; p.mergeT = 0; p.eye = 1; p.press = 0; p._wasGround = false;
+    // 重生只清"边沿"（避免一复活就自动跳/冲），保留按住的方向——按住右键穿过死亡应继续走
+    input.jumpEdge = false; input.dashEdge = false;
   }
 
   function restartLevel() {
@@ -982,17 +1009,21 @@
         }
       } else p.mergeT = 0;
     }
-    p.eye = lerp(p.eye, p.merged ? 0 : 1, 1 - Math.pow(0.0005, dt));
-    // 让手替他记：上局憋过的地方伪装更快，死过的地方更难冷静
-    let memRate = 0.0003;
+    // 眼睛闭合与身体压平加速：原 0.0005 需 ~0.39s，比 0.08s 的融合判定慢近 5 倍（"按停了画面还在变形"）。
+    // 0.0000001 → 95% 约 0.22s，跟手且与 mergePop 对齐。
+    p.eye = lerp(p.eye, p.merged ? 0 : 1, 1 - Math.pow(0.0000001, dt));
+    // 让手替他记：上局憋过的地方伪装更快，死过的地方更难冷静。
+    // 三档按"目标时间"重标定（rate = 0.05^(1/t)）：基准 0.19s、憋过 0.15s、死过 0.34s。
+    // 整体比旧版（0.31/0.37/0.43s）更快更跟手，且三档差距可感知（旧版仅差 ~0.1s）。
+    let memRate = 1.42e-7;
     if (level.prevEvents) {
       const px = p.x + p.w / 2, py = p.y + p.h / 2;
       for (let i = 0; i < level.prevEvents.length; i++) {
         const q = level.prevEvents[i];
         const dx = px - q.u * level.cols * TILE, dy = py - q.v * level.rows * TILE;
         if (dx * dx + dy * dy > 56 * 56) continue;
-        if (q.type === 'hold') memRate = 0.00008;
-        else if (q.type === 'death') memRate = 0.0009;
+        if (q.type === 'hold') memRate = 2.12e-9;
+        else if (q.type === 'death') memRate = 1.49e-4;
       }
     }
     p.memRate = memRate;
@@ -1087,8 +1118,9 @@
   }
 
   function updateCamera(dt) {
-    const target = clamp(player.x + player.w / 2 - VIEW_W / 2 + player.face * 40, 0, Math.max(0, level.cols * TILE - VIEW_W));
-    cam = lerp(cam, target, 1 - Math.pow(0.001, dt));
+    // 相机跟随：0.001→0.00005 让 95% 收敛从 0.43s 缩到约 0.30s；转身前瞻 40→20 减弱目标跳变（原 80px）
+    const target = clamp(player.x + player.w / 2 - VIEW_W / 2 + player.face * 20, 0, Math.max(0, level.cols * TILE - VIEW_W));
+    cam = lerp(cam, target, 1 - Math.pow(0.00005, dt));
   }
 
   function clearLevel() {
@@ -1151,11 +1183,15 @@
 
   /* ------------------------- 渲染 ------------------------- */
   function resizeCanvas() {
-    DPR = Math.min(window.devicePixelRatio || 1, 2);
+    DPR = Math.min(window.devicePixelRatio || 1, dprCap());
     cv.width = Math.round(VIEW_W * DPR);
     cv.height = Math.round(VIEW_H * DPR);
     lcan.width = Math.round(VIEW_W * DPR);
     lcan.height = Math.round(VIEW_H * DPR);
+    // 画布尺寸变化会重置上下文；渐变缓存按旧 ctx 建，需随之失效
+    if (level && level.lights) {
+      for (let i = 0; i < level.lights.length; i++) level.lights[i]._fanGrad = null;
+    }
   }
 
   // 一次性生成 128×128 灰度颗粒，multiply 叠加，只压暗不染色
@@ -1281,40 +1317,46 @@
   // 开场：上一盏灯闭上眼，你从砖里睁开眼。不写字，不解释。
   function drawWake(k) {
     const cx = VIEW_W / 2;
+    // 醒来的"你"必须画在真实出生点，否则演出的位置与开局玩家位置不连续（原来在屏幕正中，开局在左下）
+    const sp = (typeof LEVELS !== 'undefined' && LEVELS[0] && LEVELS[0].spawn) ? LEVELS[0].spawn : null;
+    const bx = sp ? Math.round(sp[0] + 11) : cx;          // 玩家中心 x（w≈22）
+    const byC = sp ? Math.round(sp[1] + 12) : VIEW_H * 0.70; // 玩家中心 y（h≈24）
     const a = (x, y) => clamp((k - x) / (y - x), 0, 1);
     ctx.save();
-    // 灯与它的光锥（前半段）
+    // 灯与它的光锥（前半段）：灯必须在你正上方，否则"灯低头照着你"的因果会断成
+    // "灯照着空地、旁边有个人在睁眼"。故灯与光锥都锚到出生点 x（bx），而非屏幕中心。
+    const lampX = bx, lampY = Math.max(56, byC - 210);
     const lampOut = 1 - a(0.34, 0.58);
     if (lampOut > 0) {
       ctx.globalAlpha = lampOut;
       ctx.fillStyle = 'rgba(255,255,255,.10)';
       ctx.beginPath();
-      ctx.moveTo(cx, VIEW_H * 0.28);
-      ctx.lineTo(cx - 150, VIEW_H * 0.86);
-      ctx.lineTo(cx + 150, VIEW_H * 0.86);
+      ctx.moveTo(lampX, lampY);
+      ctx.lineTo(lampX - 150, VIEW_H * 0.86);
+      ctx.lineTo(lampX + 150, VIEW_H * 0.86);
       ctx.closePath(); ctx.fill();
       ctx.strokeStyle = '#ffffff';
       ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.arc(cx, VIEW_H * 0.28, 20 - 6 * a(0.30, 0.52), 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath(); ctx.arc(lampX, lampY, 20 - 6 * a(0.30, 0.52), 0, Math.PI * 2); ctx.stroke();
       ctx.fillStyle = '#ffffff';
-      ctx.beginPath(); ctx.arc(cx + 5, VIEW_H * 0.28 + 5, 9, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(lampX + 5, lampY + 5, 9, 0, Math.PI * 2); ctx.fill();
     }
     // 砖里睁开的两只眼（后半段）
     const wakeIn = a(0.58, 0.78);
     if (wakeIn > 0) {
       ctx.globalAlpha = wakeIn;
-      const by = VIEW_H * 0.70;
+      // 用真实出生点坐标 bx/byC，演出结束时"你"就留在那里，切进游戏不再跳位
       ctx.fillStyle = '#0a0a0c';
-      roundRect(cx - 16, by - 17, 32, 34, 2); ctx.fill();
-      ctx.fillStyle = 'rgba(255,255,255,.26)';
-      ctx.fillRect(cx - 14, by - 17, 28, 2);
-      ctx.strokeStyle = 'rgba(255,255,255,.20)';
+      roundRect(bx - 11, byC - 12, 22, 24, 2); ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,.30)';
+      ctx.fillRect(bx - 9, byC - 12, 18, 2);
+      ctx.strokeStyle = 'rgba(255,255,255,.24)';
       ctx.lineWidth = 1;
-      roundRect(cx - 15.5, by - 16.5, 31, 33, 2); ctx.stroke();
+      roundRect(bx - 10.5, byC - 11.5, 21, 23, 2); ctx.stroke();
       ctx.fillStyle = '#ffffff';
-      const eh = 8 * a(0.66, 0.84);
-      ctx.fillRect(cx - 9, by - eh / 2, 4, eh);
-      ctx.fillRect(cx + 5, by - eh / 2, 4, eh);
+      const eh = 7 * a(0.66, 0.84);
+      ctx.fillRect(bx - 7, byC - eh / 2, 3, eh);
+      ctx.fillRect(bx + 4, byC - eh / 2, 3, eh);
     }
     ctx.globalAlpha = 1 - a(0.90, 1.0) * 0.999;
     ctx.restore();
@@ -1503,7 +1545,6 @@
   }
 
   function drawTiles(camX) {
-    const echo = (player && player.mergePop > 0) ? player.mergePop / 0.22 : 0;   // 1→0
     const x0 = Math.max(0, Math.floor(camX / TILE) - 1);
     const x1 = Math.min(level.cols - 1, Math.floor((camX + VIEW_W) / TILE) + 1);
     for (let y = 0; y < level.rows; y++) {
@@ -1936,9 +1977,28 @@
       ctx.fillRect(ex, ecy - eh / 2, 3, eh);
       ctx.fillRect(ex + 6, ecy - eh / 2, 3, eh);
     } else {
-      ctx.fillStyle = 'rgba(255,255,255,.16)';
-      ctx.fillRect(ecx - 3, ecy, 3, 0.8);
-      ctx.fillRect(ecx + 3, ecy, 3, 0.8);
+      // 伪装时的"破绽缝"：开局 2 秒内提亮，让玩家能认出自己在哪一块砖（之后恢复极淡）
+      const intro = (levelIndex === 0 && level && level.time < 2.2) ? (1 - level.time / 2.2) : 0;
+      const seamA = 0.16 + 0.30 * intro;
+      const seamH = 0.8 + 0.9 * intro;
+      ctx.fillStyle = 'rgba(255,255,255,' + seamA + ')';
+      ctx.fillRect(ecx - 3, ecy, 3, seamH);
+      ctx.fillRect(ecx + 3, ecy, 3, seamH);
+    }
+    // 开局定位标记：L1 前 1.2 秒在你头顶画一个下箭头，"这里就是你"——无论站定还是移动都可见，
+    // 弥补"破绽缝只在融合后才出现、一动就看不到"的缺口。零文字。
+    if (levelIndex === 0 && level && level.time < 1.2) {
+      const k = 1 - level.time / 1.2;
+      const ay = Y - 12 - 4 * Math.sin(t * 4);
+      ctx.fillStyle = 'rgba(255,255,255,' + (0.55 * k) + ')';
+      ctx.beginPath();
+      ctx.moveTo(X + W / 2, ay + 6);
+      ctx.lineTo(X + W / 2 - 5, ay);
+      ctx.lineTo(X + W / 2 + 5, ay);
+      ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,' + (0.35 * k) + ')';
+      ctx.lineWidth = 1;
+      ctx.stroke();
     }
     ctx.restore();
 
@@ -2126,11 +2186,19 @@
       lctx.lineTo(L.x + Math.cos(a) * d, L.y + Math.sin(a) * d);
     }
     lctx.closePath();
-    const g = lctx.createRadialGradient(L.x, L.y, 0, L.x, L.y, range);
-    g.addColorStop(0, 'rgba(255,255,255,' + (0.72 * k) + ')');
-    g.addColorStop(0.28, 'rgba(255,255,255,' + (0.40 * k) + ')');
-    g.addColorStop(0.66, 'rgba(255,255,255,' + (0.16 * k) + ')');
-    g.addColorStop(1, 'rgba(255,255,255,0)');
+    // 光锥渐变只由 (x, y, range, k) 决定：同关内灯位置/射程固定，k 仅 1 与 1.12 两档。
+    // 按灯缓存复用，避免每帧新建对象；resizeCanvas 重置 ctx 时会清空缓存。
+    let cache = L._fanGrad;
+    if (!cache) cache = L._fanGrad = Object.create(null);
+    let g = cache[k];
+    if (!g) {
+      g = lctx.createRadialGradient(L.x, L.y, 0, L.x, L.y, range);
+      g.addColorStop(0, 'rgba(255,255,255,' + (0.72 * k) + ')');
+      g.addColorStop(0.28, 'rgba(255,255,255,' + (0.40 * k) + ')');
+      g.addColorStop(0.66, 'rgba(255,255,255,' + (0.16 * k) + ')');
+      g.addColorStop(1, 'rgba(255,255,255,0)');
+      cache[k] = g;
+    }
     lctx.fillStyle = g;
     lctx.fill();
   }
@@ -2202,6 +2270,12 @@
   const bgBlocks = [];
   for (let i = 0; i < 16; i++) bgBlocks.push({ x: rnd(0, VIEW_W), y: rnd(0, VIEW_H), s: rnd(10, 54), v: rnd(4, 16), a: rnd(0.02, 0.07) });
   function drawTitleBackdrop() {
+    // 氛围远景图：混凝土隧道 + 末端冷光，只在标题页绘制一次，不进游戏内每帧循环
+    if (ART.bg && ART.bg.complete && ART.bg.naturalWidth) {
+      ctx.drawImage(ART.bg, 0, 0, VIEW_W, VIEW_H);
+      ctx.fillStyle = 'rgba(10,12,15,.35)';   // 压暗，让标题按钮可读
+      ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+    }
     for (let i = 0; i < bgBlocks.length; i++) {
       const b = bgBlocks[i];
       b.y -= b.v * 0.016;
@@ -2440,6 +2514,8 @@
   }
   window.UMBRA = {
     LEVELS, startLevel, input,
+    get dprCap() { return dprCap(); },   // DEV 用：验证触屏/横屏的 DPR 上限判定
+    get cam() { return cam; },           // DEV 用：验证相机收敛速度
     get state() { return state; },
     get player() { return player; },
     get level() { return level; },

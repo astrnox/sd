@@ -80,5 +80,19 @@ for (const f of files) {
   total += data.length;
   console.log(`  ${f.padEnd(12)} ${String(data.length).padStart(7)} B`);
 }
+// 图像资产必须进产物：否则 dist/ 版本里 assets/*.png 全部 404，纹理与标题远景回退纯色
+const assetDir = path.join(ROOT, 'assets');
+if (fs.existsSync(assetDir)) {
+  const outAssets = path.join(OUT, 'assets');
+  fs.mkdirSync(outAssets, { recursive: true });
+  let assetBytes = 0, n = 0;
+  for (const f of fs.readdirSync(assetDir)) {
+    if (!/\.(png|jpg|jpeg|webp)$/i.test(f)) continue;
+    const buf = fs.readFileSync(path.join(assetDir, f));
+    fs.writeFileSync(path.join(outAssets, f), buf);
+    assetBytes += buf.length; n++;
+  }
+  console.log(`  assets/      ${String(assetBytes).padStart(7)} B  (${n} 张，独立计，不计入 T13-d 三件套)`);
+}
 console.log(`合计 ${total} B  (${STRIP ? '发布口径 strip' : '原始复制'})`);
 console.log(`T13-d raw ≤ 100,000 B → ${total <= 100000 ? '达标' : '超线 ' + (total - 100000) + ' B'}`);

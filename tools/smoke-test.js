@@ -370,11 +370,11 @@ ok(U.level.wallTraces.every((t) => t.onSolid), '三个痕迹全部吸附在实�
 const hv = U.level.prevEvents.find((e) => e.type === 'hold');
 U.player.x = hv.u * U.level.cols * 32 - 11; U.player.y = hv.v * 17 * 32 - 12;
 frames(3);
-ok(U.memRate < 0.0003, '走到上局憋过的地方，伪装更快（身体先认出来）');
+ok(U.memRate < 1.42e-7, '走到上局憋过的地方，伪装更快（身体先认出来）');
 const dv = U.level.prevEvents.find((e) => e.type === 'death');
 U.player.x = dv.u * U.level.cols * 32 - 11; U.player.y = dv.v * 17 * 32 - 12;
 frames(3);
-ok(U.memRate > 0.0003, '走到上局死过的地方，更难冷静');
+ok(U.memRate > 1.42e-7, '走到上局死过的地方，更难冷静');
 
 console.log('\n[14] 结局分歧与成就数据层');
 U.startLevel(4);
@@ -526,6 +526,64 @@ ok(!loadErr, '损坏存档下 startLevel 不抛错（' + (loadErr && loadErr.mes
 ok(U2.state === 'play', '损坏存档下仍可进入游戏');
 ok(sandbox.localStorage.getItem('nsp.save.v1') !== null, '存档已写入新键 nsp.save.v1');
 ok(sandbox.localStorage.getItem('umbra.save.v2') === null, '旧键已在迁移后删除（避免重复迁移）');
+
+console.log('\n[28] DPR 上限：触屏横屏降档，桌面窄窗口不降档');
+const origTouch = sandbox.navigator.maxTouchPoints;
+const origW = sandbox.innerWidth;
+ok(U.dprCap === 2, '沙箱默认（无 innerWidth、无触屏）走桌面 DPR2');
+sandbox.navigator.maxTouchPoints = 1;
+sandbox.innerWidth = 844;
+ok(U.dprCap === 1.5, '触屏 + 横屏 844（iPhone 横屏）上限 1.5');
+sandbox.innerWidth = 932;
+ok(U.dprCap === 1.5, '触屏 + 横屏 932（Pro Max）上限 1.5');
+sandbox.innerWidth = 390;
+ok(U.dprCap === 1.5, '触屏 + 竖屏 390 上限 1.5');
+sandbox.innerWidth = 1400;
+ok(U.dprCap === 2, '触屏但宽度达到 1400（超 iPad）时上限回到 2');
+sandbox.navigator.maxTouchPoints = 0;
+sandbox.innerWidth = 600;
+ok(U.dprCap === 2, '桌面窄窗口（无触屏、600）保持 DPR2');
+sandbox.innerWidth = 844;
+sandbox.ontouchstart = null;
+ok(U.dprCap === 1.5, "仅 'ontouchstart' 特征也能识别触屏横屏");
+delete sandbox.ontouchstart;
+sandbox.navigator.maxTouchPoints = origTouch;
+if (origW === undefined) delete sandbox.innerWidth; else sandbox.innerWidth = origW;
+ok(U.dprCap === 2, '测试结束后恢复沙箱默认，判定仍为桌面 DPR2');
+
+console.log('\n[29] 手感与引导：相机跟随、表情跟手、wake 位置、触屏');
+// 相机：真实按住右键向右走，相机应跟随增大（走的是 step() 正常路径）
+const F = sandbox.window.UMBRA;   // 前面用例重载过 game.js，用最新实例
+F.startLevel(0); frames(5);
+const camStart = F.cam;
+F.input.right = true; frames(60); F.input.right = false;
+ok(F.cam > camStart, '向右移动后相机跟随（' + camStart.toFixed(0) + '→' + F.cam.toFixed(0) + '）');
+
+// 表情同步：出生在黑砖上，静止 0.3s 后应融合且眼睛基本闭合（旧版需 ~0.39s）
+F.startLevel(0); frames(6);
+ok(F.player.merged === true, '出生静止后自动融合');
+frames(24);
+ok(F.player.eye < 0.4, '融合 0.2s 后眼睛明显闭合（eye=' + F.player.eye.toFixed(2) + '，旧版仍半睁）');
+
+// wake 位置：演出结束进入游戏，玩家应在出生点（与演出一致），不再跳到别处
+F.startIntro(); frames(5);
+ok(F.state === 'wake', '进入 wake 演出');
+frames(320);
+ok(F.state === 'play', 'wake 推进后进入游戏');
+ok(F.player && Math.abs(F.player.x - 208) < 4, '开局玩家在出生点 x=208（实际 ' + (F.player ? F.player.x : '?') + '）');
+
+// 触屏按钮：已用 setPointerCapture，不再依赖 pointerleave
+const btn = sandbox.document.querySelector('.tbtn');
+ok(btn && typeof btn.addEventListener === 'function', '触屏按钮元素存在且可绑定事件');
+
+// castRay 40 步守卫：40*TILE 必须 ≥ 全关最大光射程，否则远处光锥会被静默截断
+const FF = sandbox.window.UMBRA;
+let maxRange = 0;
+for (let li = 0; li < 5; li++) {
+  FF.startLevel(li);
+  (FF.level.lights || []).forEach((x) => { if ((x.range || 0) > maxRange) maxRange = x.range; });
+}
+ok(40 * 32 >= maxRange, 'castRay 40 步覆盖全关最大射程（' + maxRange + 'px ≤ 1280px）');
 
 console.log('\n──────────────');
 console.log(`通过 ${pass} 项，失败 ${fail} 项`);
