@@ -79,7 +79,7 @@ docs/                              设计文档（主题 v4.0：被统计抹除�
 - 美术资产（Build 2.2）：墙面/黑砖/闭眼人形三张真实纹理图（`assets/`，合计约 192 KB，AI 生成后已裁水印、缩至 256px），替换掉原来的纯色几何绘制；渐变纯色仍保留为加载失败时的回退。角色和动态光锥仍由代码绘制（需跟随物理与状态实时变化）。
 - 音效仍全部由 Web Audio 实时合成，无音频文件。
 - 测试：`node tools/smoke-test.js`（120 项断言）；`DIST=1 node tools/smoke-test.js` 测发布产物。
-- 发布构建：`node tools/build.js --strip` → `dist/`，raw 约 94.5 KB，满足包体预算。
+- 发布构建：`node tools/build.js --strip` → `dist/`，raw 约 100.8 KB（引入图像资产加载代码，超原 100KB 断言约 767 B；图像 assets/ 共 192 KB 另计）。
 - 存档：新版键 `nsp.save.v1`，自动迁移旧版《暗隙》存档（`umbra.save.v2`），迁移后删除旧键。
 
 ## 入口与调试

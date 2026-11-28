@@ -43,29 +43,22 @@
   };
   const RAY_CONE = 130, RAY_POINT = 170;
 
-  /* ===== 美术图像资产（Build 2.2）=====
-     两张 AI 生成的可平铺混凝土纹理，裁掉了水印。加载失败/未加载完时自动回退到 PAL 纯色，
-     保证 file:// 直接打开、零依赖、无网络请求。canvas 只作显示容器，画面内容来自图像。 */
-  const ART = { wall: null, brick: null, ghost: null, wallPat: null, brickPat: null, ready: false };
+  /* 美术图像资产（Build 2.2）：AI生成可平铺纹理，裁剪去水印；失败时回退PAL纯色，file://可用 */
+  const ART = { wall: null, brick: null, ghost: null, wallPat: null, brickPat: null };
   function loadArt() {
-    if (typeof Image === 'undefined') return;   // Node 测试环境无 Image，保留纯色回退
-    const load = (src, key, patKey) => {
+    if (typeof Image === 'undefined') return;   // Node 无 Image：回退纯色
+    const load = (src, key, pat) => {
       const im = new Image();
       im.onload = () => {
         ART[key] = im;
-        try { ART[patKey] = ctx.createPattern(im, 'repeat'); } catch (e) { ART[patKey] = null; }
-        ART.ready = !!(ART.wallPat && ART.brickPat);
+        if (pat) { try { ART[pat] = ctx.createPattern(im, 'repeat'); } catch (e) { ART[pat] = null; } }
       };
-      im.onerror = () => { ART[key] = null; ART[patKey] = null; };
+      im.onerror = () => { ART[key] = null; if (pat) ART[pat] = null; };
       im.src = src;
     };
     load('assets/wall-small.png', 'wall', 'wallPat');
     load('assets/brick-small.png', 'brick', 'brickPat');
-    // 闭眼人形：墙上"前人刻痕"用真正的美术图像，替代原来的两道白线
-    const gh = new Image();
-    gh.onload = () => { ART.ghost = gh; };
-    gh.onerror = () => { ART.ghost = null; };
-    gh.src = 'assets/ghost.png';
+    load('assets/ghost.png', 'ghost', null);   // 闭眼人形刻痕
   }
 
   // 瓦片材质
