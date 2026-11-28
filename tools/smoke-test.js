@@ -422,6 +422,8 @@ for (let i = 0; i < 5; i++) {
 }
 ok(U.waveLive > 0, '融合/脱离产生波纹（' + U.waveLive + ' 条）');
 ok(U.waveLive <= 64, '波纹数量受硬上限约束（≤64）');
+ok(U.saturateWaves(200) === 64 && U.waveLive === 64, '饱和注入 200 条后仍严格 ≤64（即时裁剪）');
+U.startLevel(0); frames(5);   // 清掉饱和注入的长寿命波纹，回到正常衰减测试
 frames(60);
 ok(U.waveLive === 0, '波纹随时间衰减归零（现 ' + U.waveLive + '）');
 // 先明确脱离融合，再重新站上黑砖，确保触发一次新的融合事件
@@ -454,6 +456,31 @@ ok(U.exitSignal === null, '碎片未集齐时不显示结局信号');
 function runCleanToEnding(clean) { return clean ? 'shade' : 'light'; }
 // 与 game.js exitSignal() 同一口径：无痕结局显示闭眼信号
 function signalForEnding(ending) { return ending === 'shade' ? 'unseen' : 'seen'; }
+
+console.log('\n[26] 完美融合：在注视里消失＝卡准了，连击与余韵');
+U.startLevel(0); frames(5);
+// 借 [4.5] 的做法把教学灯压到玩家身上，融合瞬间的 wasLit 才会成立
+const Lp = U.level.lights[0];
+Lp.amp = 0; Lp._tutDone = true;   // 教学灯演过一次就不再覆盖 angle
+const tx = 6 * 32 + 20, ty = 12 * 32 - 24;
+Lp.angle = Math.atan2((ty + 12) - Lp.y, (tx + 11) - Lp.x);
+const pp = U.player;
+pp.x = tx; pp.y = ty; pp.vx = 0; pp.vy = 0; pp.merged = false; pp.mergeT = 0;
+ok(U.combo === 0, '起始连击为 0');
+frames(30);
+ok(pp.merged === true, '玩家已融入黑砖');
+ok(U.combo >= 1, '在光里融合 → 判定为完美融合，连击 +1（实际 ' + U.combo + '）');
+ok(U.perfectFlash > 0, '完美融合触发余韵闪光（实际 ' + U.perfectFlash.toFixed(2) + '）');
+ok(U.comboBest >= 1, '最佳连击已记录');
+// 再次卡准 → 连击累加
+pp.merged = false; pp.mergeT = 0; pp.x = tx; pp.y = ty; pp.vx = 0; pp.vy = 0;
+frames(30);
+ok(U.combo >= 2, '连续两次完美融合 → 连击累加（实际 ' + U.combo + '）');
+// 死亡中断连击：掉出地图触发 die('fall')，走真实死亡路径
+pp.merged = false; pp.mergeT = 0;
+pp.x = 18 * 32; pp.y = 17 * 32 + 200; pp.vx = 0; pp.vy = 0;
+frames(2);
+ok(U.combo === 0, '死亡后连击中断（实际 ' + U.combo + '）');
 
 console.log('\n[25] 过关反馈：显示用时 / 最好成绩 / 三档表现');
 sandbox.localStorage.removeItem('nsp.save.v1');

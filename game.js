@@ -255,6 +255,13 @@
     jump() { this.blip(420, 0.1, 'triangle', 0.16, 620); },
     dash() { this.noise(0.16, 0.20, 1800); this.blip(180, 0.12, 'sawtooth', 0.08, 90); },
     merge() { this.noise(0.14, 0.10, 480); this.blip(140, 0.16, 'sine', 0.10, 90); },
+    // 完美融合：被照着的瞬间消失——一声上扬的"吸气"，随连击升高
+    perfect(n) {
+      const base = 520 + Math.min(6, n) * 55;
+      this.blip(base, 0.16, 'sine', 0.13, base * 1.5);
+      setTimeout(() => this.blip(base * 1.5, 0.22, 'triangle', 0.10), 55);
+      this.noise(0.12, 0.05, 2400);
+    },
     unmerge() { this.blip(300, 0.09, 'sine', 0.07, 420); },
     key() { this.blip(880, 0.09, 'sine', 0.20); setTimeout(() => this.blip(1320, 0.14, 'sine', 0.16), 70); },
     die() { this.blip(220, 0.4, 'sawtooth', 0.20, 60); this.noise(0.3, 0.16, 500); },
@@ -276,7 +283,7 @@
     scrTitle: $('#scrTitle'), scrPause: $('#scrPause'), scrClear: $('#scrClear'),
     lvList: $('#lvList'), touch: $('#touch'),
     clearMark: $('#clearMark'), btnNext: $('#btnNext'),
-    csTime: $('#csTime'), csBest: $('#csBest')
+    csTime: $('#csTime'), csBest: $('#csBest'), combo: $('#combo')
   };
 
   /* ------------------------- 状态 ------------------------- */
@@ -293,6 +300,8 @@
   let noisePat = null;
   let dirFlash = 0;
   let endT = 0, endingKind = 'light', runClean = true;
+  // 完美融合（A）+ 氛围余韵（B）：在被注视的瞬间消失 = 卡准了；连击与余韵都是纯表现层
+  let combo = 0, comboBest = 0, perfectFlash = 0;
   let memT = 0;
   let wakeT = 0;
   let memFreeze = false;   // 光"愣住"的状态：{L, t, ang}
@@ -480,6 +489,7 @@
     cam = clamp(player.x - VIEW_W / 2, 0, Math.max(0, level.cols * TILE - VIEW_W));
     particles = [];
     clearEffects(); curious = null; negT = 0; dirFlash = 0;
+    combo = 0; perfectFlash = 0;   // 连击按关重置，最佳成绩保留在本局
     clearInputEdges();
     shakeT = 0; shakeMag = 0; gameTime = 0; fx = 0;
     state = 'play';
@@ -489,6 +499,7 @@
     el.scrClear.classList.add('hide');
     el.hud.classList.remove('hide');
     buildLvPips();
+    buildComboPips(); syncCombo();
     syncKeys();
     updateHud(true);
     showTouch();
@@ -760,7 +771,13 @@
   // 波纹（影压）与烧痕的生命周期：旧版只 push 不衰减，波纹永久定格、数组无上限增长。
   // 统一在这里递减 t 并回收；waveCount 是累计计数（供调试观察），不随回收减少。
   const WAVE_CAP = 64;
+  // 即时裁剪：所有波纹都经此加入，避免同一步内 push 多条时暂时越过硬上限
+  function pushWave(w) {
+    waves.push(w); waveCount++;
+    if (waves.length > WAVE_CAP) waves.splice(0, waves.length - WAVE_CAP);
+  }
   function updateEffects(dt) {
+    if (perfectFlash > 0) perfectFlash = Math.max(0, perfectFlash - dt);
     for (let i = waves.length - 1; i >= 0; i--) {
       waves[i].t -= dt;
       if (waves[i].t <= 0) waves.splice(i, 1);
@@ -780,6 +797,7 @@
     const p = player;
     if (!p.alive) return;
     p.alive = false; p.deadT = 0.7; p.vx = 0; p.vy = 0; p.dashT = 0; p.merged = false;
+    combo = 0;   // 被抓到，连击中断
     Audio.setMerged(false);
     level.deaths++;
     level.events.push({ type: 'death', u: clamp((p.x + p.w / 2) / (level.cols * TILE), 0, 1), v: clamp((p.y + p.h / 2) / (level.rows * TILE), 0, 1) });
@@ -917,7 +935,7 @@
     if (p.merged) {
       if (!canMerge) {
         p.merged = false; Audio.unmerge(); Audio.setMerged(false);
-        if (FX.pressure) { waves.push({ x: p.x + p.w / 2, y: p.y + p.h / 2, t: 0.34, dur: 0.34, from: 8, to: 54 }); waveCount++; }
+        if (FX.pressure) { pushWave({ x: p.x + p.w / 2, y: p.y + p.h / 2, t: 0.34, dur: 0.34, from: 8, to: 54 }); }
       }
     } else {
       if (canMerge) {
@@ -926,8 +944,20 @@
           const wasLit = playerLit();
           p.merged = true; p.mergeT = 0; p.mergePop = 0.22;
           Audio.merge(); Audio.setMerged(true);
-          if (FX.pressure) { waves.push({ x: p.x + p.w / 2, y: p.y + p.h / 2, t: 0.16, dur: 0.16, from: 74, to: 8 }); waveCount++; }
-          if (wasLit) noticeLight();
+          if (FX.pressure) { pushWave({ x: p.x + p.w / 2, y: p.y + p.h / 2, t: 0.16, dur: 0.16, from: 74, to: 8 }); }
+          // 完美融合：在被注视的那一瞬间停止 —— 不是躲开光，是当着它的面消失。
+          // wasLit 为真即判定，与 noticeLight（灯愣住）同一个瞬间，不新增时机系统。
+          if (wasLit) {
+            noticeLight();
+            combo++; if (combo > comboBest) comboBest = combo;
+            perfectFlash = 0.42;
+            Audio.perfect(combo);
+            if (FX.pressure) { pushWave({ x: p.x + p.w / 2, y: p.y + p.h / 2, t: 0.42, dur: 0.42, from: 22, to: 120 }); }
+            burst(p.x + p.w / 2, p.y + p.h / 2, 'rgba(255,255,255,1)', 20);
+            updateHud(true);
+          } else {
+            // 普通融合（没被照着）不断连击——只有死亡和被照满才断，避免把"安全融合"惩罚成失败
+          }
           burst(p.x + p.w / 2, p.y + p.h / 2, 'rgba(255,255,255,.9)', 8);
         }
       } else p.mergeT = 0;
@@ -1006,7 +1036,7 @@
       dirFlash = 0.45;
       Audio.key();
       burst(k.x, k.y, 'rgba(255,255,255,1)', k.inWall ? 30 : 22);
-      if (FX.pressure) { waves.push({ x: k.x, y: k.y, t: 0.3, dur: 0.3, from: 6, to: 46 }); waveCount++; }
+      if (FX.pressure) { pushWave({ x: k.x, y: k.y, t: 0.3, dur: 0.3, from: 6, to: 46 }); }
       syncKeys(); updateHud(true);
     }
 
@@ -1064,7 +1094,7 @@
     if (isRecord) save.best[levelIndex] = level.time;
     save.unlocked = Math.max(save.unlocked, Math.min(LEVELS.length, levelIndex + 2));
     persist();
-    showClearStats(isRecord, sh !== null);
+    showClearStats(isRecord, sh !== null, comboBest);
     el.hud.classList.add('hide');
     el.touch.classList.add('hide');
     el.scrClear.classList.add('hide');
@@ -1427,6 +1457,17 @@
       ctx.globalCompositeOperation = 'source-over';
     }
     if (fx > 0) { ctx.fillStyle = 'rgba(230,245,255,' + (fx * 0.35) + ')'; ctx.fillRect(0, 0, VIEW_W, VIEW_H); }
+    // 完美融合余韵：一圈从中心散开的极淡白光，随连击变亮——"当着它的面消失"的瞬间被看见
+    if (perfectFlash > 0 && player) {
+      const k = perfectFlash / 0.42;
+      const r = (1 - k) * Math.max(VIEW_W, VIEW_H) * 0.7;
+      const a = 0.10 * k + Math.min(0.06, combo * 0.012);
+      const g = ctx.createRadialGradient(VIEW_W / 2, VIEW_H / 2, Math.max(0, r - 90), VIEW_W / 2, VIEW_H / 2, r + 10);
+      g.addColorStop(0, 'rgba(255,255,255,0)');
+      g.addColorStop(0.8, 'rgba(255,255,255,' + a + ')');
+      g.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = g; ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+    }
   }
 
   function drawTiles(camX) {
@@ -2099,7 +2140,7 @@
   }
   // 过关成绩：本关用时 + 历史最好（破纪录时高亮脉冲）+ 三档表现
   // 三档依次为：无痕（全程未被照亮）/ 无冲刺（没用过 dash）/ 新纪录
-  function showClearStats(isRecord, usedDash) {
+  function showClearStats(isRecord, usedDash, bestCombo) {
     if (el.csTime) el.csTime.textContent = fmtTime(level.time);
     if (el.csBest) {
       const b = save.best[levelIndex];
@@ -2114,7 +2155,25 @@
         dots[2].classList.toggle('on', !!isRecord);
       }
     }
+    // 完美融合连击：结算页第三个点被新纪录占用，改为在 BEST 后用随连击增长的小块显示
+    if (el.csBest && bestCombo > 0) {
+      el.csBest.textContent += '  ' + '▮'.repeat(Math.min(8, bestCombo));
+    }
   }
+  // 连击点：8 格循环，满格后整体闪一下（hot）
+  function buildComboPips() {
+    if (!el.combo) return;
+    el.combo.innerHTML = '';
+    for (let i = 0; i < 8; i++) el.combo.appendChild(document.createElement('i'));
+  }
+  function syncCombo() {
+    if (!el.combo) return;
+    const lit = combo > 0 ? ((combo - 1) % 8) + 1 : 0;
+    const dots = el.combo.children;
+    for (let i = 0; i < dots.length; i++) dots[i].classList.toggle('on', i < lit);
+    el.combo.classList.toggle('hot', combo >= 8);
+  }
+
   function buildLvPips() {
     if (!el.lvPips) return;
     el.lvPips.innerHTML = '';
@@ -2144,6 +2203,7 @@
     const e = player ? player.exposure : 0;
     el.exposeFill.style.width = (e * 100).toFixed(0) + '%';
     el.expose.classList.toggle('on', e > 0.02);
+    syncCombo();
     const merged = player && player.merged;
     if (merged !== lastStatus) {
       lastStatus = merged;
@@ -2159,6 +2219,7 @@
     state = 'title';
     level = null; player = null; lastStatus = null;
     clearInputEdges(); clearEffects(); curious = null;
+    combo = 0; comboBest = 0; perfectFlash = 0;
     el.hud.classList.add('hide');
     el.touch.classList.add('hide');
     el.scrPause.classList.add('hide');
@@ -2280,6 +2341,7 @@
 
   resizeCanvas();
   buildLevelList();
+  buildComboPips(); syncCombo();
   showTouch();
   requestAnimationFrame(frame);
 
@@ -2310,8 +2372,12 @@
     get negT() { return negT; },
     get endingKind() { return endingKind; },
     get runClean() { return runClean; },
+    get combo() { return combo; },
+    get comboBest() { return comboBest; },
+    get perfectFlash() { return perfectFlash; },
     get exitSignal() { return exitSignal(); },
     setRunClean: (v) => { runClean = !!v; },   // 仅供 DEV 测试：构造无痕/有痕两种路径
+    saturateWaves: (n) => { for (let i = 0; i < n; i++) pushWave({ x: 0, y: 0, t: 9, dur: 9, from: 10, to: 10 }); return waves.length; },
     get ach() { return save.ach || {}; },
     get exposureSec() { return exposureSec(); }
   };
