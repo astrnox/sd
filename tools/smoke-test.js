@@ -502,6 +502,14 @@ ok(csBest.classList.contains('new'), '首次通关标记为新纪录');
 const onCount = Array.prototype.filter.call(cm.children, (d) => d.classList.contains('on')).length;
 ok(onCount >= 1, '三档表现至少点亮一项（点亮 ' + onCount + ' 项）');
 
+console.log('\n[27] 美术资产：图像引用存在，Node 环境无 Image 时安全回退纯色');
+const artSrc = fs.readFileSync(path.join(ROOT, 'game.js'), 'utf8');
+for (const f of ['assets/wall-small.png', 'assets/brick-small.png', 'assets/ghost.png']) {
+  ok(artSrc.includes(f) && fs.existsSync(path.join(ROOT, f)), '图像引用与文件一致：' + f);
+}
+ok(typeof sandbox.Image === 'undefined', 'Node 沙箱无 Image（走纯色回退，无异常）');
+ok(U.state === 'title' || U.state === 'play', '无 Image 环境下游戏状态正常（' + U.state + '）');
+
 console.log('\n[22] 存档消毒 + 改名迁移：损坏存档不再导致崩溃，旧存档能迁移');
 // 先清两个键，确保走"旧键迁移"路径（前面的测试已写过新键，不清就会跳过迁移）
 sandbox.localStorage.removeItem('nsp.save.v1');

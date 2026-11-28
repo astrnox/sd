@@ -43,6 +43,31 @@
   };
   const RAY_CONE = 130, RAY_POINT = 170;
 
+  /* ===== 美术图像资产（Build 2.2）=====
+     两张 AI 生成的可平铺混凝土纹理，裁掉了水印。加载失败/未加载完时自动回退到 PAL 纯色，
+     保证 file:// 直接打开、零依赖、无网络请求。canvas 只作显示容器，画面内容来自图像。 */
+  const ART = { wall: null, brick: null, ghost: null, wallPat: null, brickPat: null, ready: false };
+  function loadArt() {
+    if (typeof Image === 'undefined') return;   // Node 测试环境无 Image，保留纯色回退
+    const load = (src, key, patKey) => {
+      const im = new Image();
+      im.onload = () => {
+        ART[key] = im;
+        try { ART[patKey] = ctx.createPattern(im, 'repeat'); } catch (e) { ART[patKey] = null; }
+        ART.ready = !!(ART.wallPat && ART.brickPat);
+      };
+      im.onerror = () => { ART[key] = null; ART[patKey] = null; };
+      im.src = src;
+    };
+    load('assets/wall-small.png', 'wall', 'wallPat');
+    load('assets/brick-small.png', 'brick', 'brickPat');
+    // 闭眼人形：墙上"前人刻痕"用真正的美术图像，替代原来的两道白线
+    const gh = new Image();
+    gh.onload = () => { ART.ghost = gh; };
+    gh.onerror = () => { ART.ghost = null; };
+    gh.src = 'assets/ghost.png';
+  }
+
   // 瓦片材质
   const EMPTY = 0, SOFT = 1, HARD = 2;
 
@@ -1319,8 +1344,20 @@
       bgGrad.addColorStop(0, PAL.bgTop);
       bgGrad.addColorStop(1, PAL.bgBottom);
     }
-    ctx.fillStyle = bgGrad;
-    ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+    // 背景：图像纹理优先，纯色渐变作为加载前/加载失败的回退
+    if (ART.wallPat) {
+      ctx.save();
+      ctx.fillStyle = ART.wallPat;
+      ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+      // 用原渐变叠一层淡色，保持原有明暗层次又不盖掉纹理
+      ctx.globalAlpha = 0.42;
+      ctx.fillStyle = bgGrad;
+      ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+      ctx.restore();
+    } else {
+      ctx.fillStyle = bgGrad;
+      ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+    }
 
     if (!level) { drawTitleBackdrop(); return; }
 
@@ -1483,8 +1520,14 @@
         const below = level.grid[y + 1] ? level.grid[y + 1][x] : 0;
 
         if (v === HARD) {
-          ctx.fillStyle = PAL.hard;
-          ctx.fillRect(px, py, TILE, TILE);
+          if (ART.wallPat) {
+            ctx.fillStyle = ART.wallPat;
+            ctx.fillRect(px, py, TILE, TILE);
+            ctx.fillStyle = 'rgba(255,255,255,.06)'; ctx.fillRect(px, py, TILE, TILE); // 比背景略亮
+          } else {
+            ctx.fillStyle = PAL.hard;
+            ctx.fillRect(px, py, TILE, TILE);
+          }
           if (!above) {                       // 只有暴露的顶面才有亮边与细节
             ctx.fillStyle = PAL.hardTop;
             ctx.fillRect(px, py, TILE, 3);
@@ -1496,8 +1539,13 @@
             ctx.fillRect(px, py + TILE - 2, TILE, 2);
           }
         } else {
-          ctx.fillStyle = PAL.soft;
-          ctx.fillRect(px, py, TILE, TILE);
+          if (ART.brickPat) {
+            ctx.fillStyle = ART.brickPat;
+            ctx.fillRect(px, py, TILE, TILE);
+          } else {
+            ctx.fillStyle = PAL.soft;
+            ctx.fillRect(px, py, TILE, TILE);
+          }
           // 砌块缝：顶边两端留断口 + 一条极淡竖缝，让连续黑带变成"一块块砖"
           ctx.fillStyle = 'rgba(255,255,255,.05)';
           ctx.fillRect(px, py, 1, TILE);
@@ -1524,6 +1572,16 @@
   // 多出一道顶边断口和两道闭眼刻痕。看起来像建材，不像贴上去的图标。
   function closedEyesOnBrick(cx, cy, a) {
     if (a <= 0) return;
+    if (ART.ghost && ART.ghost.complete && ART.ghost.naturalWidth) {
+      // 用真正的美术图像：闭眼人形从砖面里"浮"出来，只露出上半身
+      const h = 26, w = h * ART.ghost.naturalWidth / ART.ghost.naturalHeight;
+      ctx.save();
+      ctx.globalAlpha = 0.42 * a;
+      ctx.drawImage(ART.ghost, cx - w / 2, cy - h * 0.62, w, h);
+      ctx.restore();
+      return;
+    }
+    // 图像未加载时的回退：原来的两道白线
     ctx.fillStyle = 'rgba(255,255,255,' + (0.12 * a) + ')';
     ctx.fillRect(cx - 7, cy - 14, 14, 1);
     ctx.fillStyle = 'rgba(255,255,255,' + (0.26 * a) + ')';
@@ -2340,6 +2398,7 @@
   document.addEventListener('visibilitychange', () => { if (document.hidden && state === 'play') togglePause(); });
 
   resizeCanvas();
+  loadArt();
   buildLevelList();
   buildComboPips(); syncCombo();
   showTouch();
