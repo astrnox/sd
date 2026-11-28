@@ -71,7 +71,11 @@
     <!-- 过关 -->
     <div class="screen hide" id="scrClear">
       <div class="panel center">
-        <div class="clear-mark" id="clearMark"><i></i><i></i><i></i></div>
+        <div class="clear-mark" id="clearMark" aria-hidden="true"><i></i><i></i><i></i></div>
+        <div class="clear-stats" id="clearStats">
+          <span class="cs-time" id="csTime">0:00.0</span>
+          <span class="cs-best" id="csBest"></span>
+        </div>
         <div class="btns">
           <button class="iconbtn primary" id="btnNext" aria-label="next">▶</button>
           <button class="iconbtn" id="btnReplay" aria-label="replay">↻</button>

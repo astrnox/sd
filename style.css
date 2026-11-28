@@ -161,15 +161,22 @@ html,body{
 }
 .pad-legend .k.wide{min-width:38px;}
 
-/* 过关：三格填满 */
-.clear-mark{display:flex;gap:10px;margin-bottom:clamp(20px,4vmin,34px);}
+/* 过关：三档表现（无痕 / 无冲刺 / 新纪录） */
+.clear-mark{display:flex;gap:10px;margin-bottom:clamp(14px,3vmin,24px);}
 .clear-mark i{
-  width:14px;height:14px;background:#0a0a0a;
+  width:14px;height:14px;background:#0a0a0a;opacity:.16;
   animation:pop .4s ease both;
 }
+.clear-mark i.on{opacity:1;}
 .clear-mark i:nth-child(2){animation-delay:.1s;}
 .clear-mark i:nth-child(3){animation-delay:.2s;}
 @keyframes pop{from{transform:scale(0)}to{transform:scale(1)}}
+/* 过关：用时 / 最好成绩 */
+.clear-stats{display:flex;align-items:baseline;gap:clamp(10px,2vmin,16px);margin-bottom:clamp(20px,4vmin,34px);}
+.cs-time{font:600 clamp(26px,5vmin,38px)/1 ui-monospace,SFMono-Regular,monospace;color:#0d0f11;letter-spacing:.02em;}
+.cs-best{font:600 clamp(11px,2vmin,13px)/1 ui-monospace,SFMono-Regular,monospace;color:#0d0f11;opacity:.42;letter-spacing:.08em;}
+.cs-best.new{opacity:1;animation:pulseBest 1s ease-in-out infinite;}
+@keyframes pulseBest{0%,100%{opacity:1}50%{opacity:.45}}
 
 /* ---------------- 触屏 ---------------- */
 .touch{position:absolute;inset:0;pointer-events:none;}

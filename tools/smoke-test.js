@@ -30,17 +30,20 @@ function makeCanvas() {
 
 /* ---------- DOM 桩 ---------- */
 const cache = new Map();
+function makeClassList() {
+  return {
+    _s: new Set(),
+    add(c) { this._s.add(c); }, remove(c) { this._s.delete(c); },
+    toggle(c, f) { if (f === undefined) f = !this._s.has(c); f ? this._s.add(c) : this._s.delete(c); return f; },
+    contains(c) { return this._s.has(c); }
+  };
+}
 function makeEl(tag) {
   const el = {
     tagName: (tag || 'div').toUpperCase(),
     textContent: '', innerHTML: '', style: {}, dataset: {},
     children: [makeChild(), makeChild(), makeChild()],
-    classList: {
-      _s: new Set(),
-      add(c) { this._s.add(c); }, remove(c) { this._s.delete(c); },
-      toggle(c, f) { if (f === undefined) f = !this._s.has(c); f ? this._s.add(c) : this._s.delete(c); return f; },
-      contains(c) { return this._s.has(c); }
-    },
+    classList: makeClassList(),
     _handlers: {},
     addEventListener(ev, fn) { (this._handlers[ev] = this._handlers[ev] || []).push(fn); },
     fire(ev, obj) { (this._handlers[ev] || []).forEach((fn) => fn(obj || {})); },
@@ -51,7 +54,7 @@ function makeEl(tag) {
   return el;
 }
 function makeChild() {
-  return { classList: { add() {}, remove() {}, toggle() {}, contains: () => false } };
+  return { classList: makeClassList() };
 }
 function qs(sel) {
   if (!cache.has(sel)) cache.set(sel, sel === '#cv' ? makeEl('canvas') : makeEl('div'));
@@ -119,6 +122,8 @@ U.LEVELS.forEach((L, li) => {
   // 出生点必须是空的且脚下有实体
   const sx = Math.floor(lv.spawn.x / 32), sy = Math.floor((lv.spawn.y + 24) / 32);
   ok(lv.grid[sy][sx] !== 0, `L${li + 1} 出生点下方为实体`);
+  // L1 出生点必须站在黑砖(soft)上：出生即自动融合，无威胁地教会"停下"这一动作
+  if (li === 0) ok(lv.grid[sy][sx] === 1, 'L1 出生点脚下是第一块黑砖（出生即体验融合）');
   // 碎片：墙外的在空位，墙中的必须嵌在黑砖里
   let keyOK = true, wallKeys = 0;
   lv.keys.forEach((k) => {
@@ -187,6 +192,7 @@ const tgtX = 6 * 32 + 20, tgtY = 12 * 32 - 24;
 L0.angle = Math.atan2((tgtY + 12) - L0.y, (tgtX + 11) - L0.x);
 const p3 = U.player;
 p3.x = tgtX; p3.y = tgtY; p3.vx = 0; p3.vy = 0;
+p3.merged = false; p3.mergeT = 0;   // 出生点已自动融合，这里强制重置以复现"新一次融合"
 frames(30);
 ok(p3.merged === true, '在灯下站在黑砖上照样能融合（灯照不到墙里）');
 ok(!!U.curious, '融合瞬间灯停住了（curious 触发）');
@@ -286,14 +292,14 @@ U.player.exposure = 0.99;
 frames(20);
 ok(U.level.deaths > 0 && U.level.marks.length > 0, '被光照死后在砖面留下烧痕（' + U.level.marks.length + ' 处）');
 
-console.log('\n[9] 无演示：只留线索');
-U.startLevel(0);
+console.log('\n[9] 无演示：只留线索');U.startLevel(0);
 frames(20);
 ok(U.level.clueT < 0 && U.cue === undefined, '开局既无残影演示，也无预置提示');
 const L0c = U.level.lights[0];
 L0c.amp = 0; L0c.angle = Math.PI / 2;
 const p7 = U.player;
 p7.x = 520; p7.y = 360; p7.vx = 0; p7.vy = 0;
+p7.merged = false; p7.mergeT = 0;   // 出生点已自动融合，重置以让光照判定生效
 frames(6);
 ok(U.clueT >= 0, '第一次被照到 → 灯下那块砖开始浮出闭眼轮廓（线索）');
 frames(90);
@@ -403,8 +409,8 @@ ok(pM.exposure < 0.2, '免死后暴露清零');
 
 console.log('\n[20] 难度曲线：战役暴露致死随进度收紧');
 U.startLevel(0); ok(Math.abs(U.exposureSec - 1.0) < 0.01, '战役第一关 1.0 s');
-U.startLevel(1); ok(Math.abs(U.exposureSec - 0.6) < 0.01, '战役第二关 0.6 s');
-U.startLevel(2); ok(Math.abs(U.exposureSec - 0.5) < 0.01, '战役第三关 0.5 s');
+U.startLevel(1); ok(Math.abs(U.exposureSec - 0.7) < 0.01, '战役第二关 0.7 s（旧版0.6过陡）');
+U.startLevel(2); ok(Math.abs(U.exposureSec - 0.55) < 0.01, '战役第三关 0.55 s');
 U.startLevel(3); ok(Math.abs(U.exposureSec - 0.45) < 0.01, '战役第四关 0.45 s');
 U.startLevel(4); ok(Math.abs(U.exposureSec - 0.4) < 0.01, '战役第五关 0.4 s');
 
@@ -448,6 +454,26 @@ ok(U.exitSignal === null, '碎片未集齐时不显示结局信号');
 function runCleanToEnding(clean) { return clean ? 'shade' : 'light'; }
 // 与 game.js exitSignal() 同一口径：无痕结局显示闭眼信号
 function signalForEnding(ending) { return ending === 'shade' ? 'unseen' : 'seen'; }
+
+console.log('\n[25] 过关反馈：显示用时 / 最好成绩 / 三档表现');
+sandbox.localStorage.removeItem('nsp.save.v1');
+vm.runInContext(code, sandbox, { filename: 'game.js#fresh' });
+const U3 = sandbox.window.UMBRA;
+U3.startLevel(1);            // 用 L2，避开 L1 的免死逻辑
+frames(5);
+U3.level.keys.forEach((k) => { k.got = true; });
+const e25 = U3.level.exit;
+U3.player.x = e25.x + 2; U3.player.y = e25.y + 20; U3.player.vx = 0; U3.player.vy = 0;
+frames(5);
+ok(U3.state === 'memory' || U3.state === 'clear', '清房后进入结算流程');
+const csTime = sandbox.document.querySelector('#csTime');
+const csBest = sandbox.document.querySelector('#csBest');
+const cm = sandbox.document.querySelector('#clearMark');
+ok(/^\d+:\d{2}\.\d$/.test(csTime.textContent || ''), '结算页显示本关用时（' + csTime.textContent + '）');
+ok((csBest.textContent || '').indexOf('BEST') === 0, '结算页显示历史最好成绩（' + csBest.textContent + '）');
+ok(csBest.classList.contains('new'), '首次通关标记为新纪录');
+const onCount = Array.prototype.filter.call(cm.children, (d) => d.classList.contains('on')).length;
+ok(onCount >= 1, '三档表现至少点亮一项（点亮 ' + onCount + ' 项）');
 
 console.log('\n[22] 存档消毒 + 改名迁移：损坏存档不再导致崩溃，旧存档能迁移');
 // 先清两个键，确保走"旧键迁移"路径（前面的测试已写过新键，不清就会跳过迁移）

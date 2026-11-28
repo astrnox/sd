@@ -64,7 +64,7 @@
     {
       id: 1, name: '列名', cols: 46,
       hint: '站上黑砖，别动。眼睛闭上，光就找不到你。',
-      spawn: [96, 456],
+      spawn: [208, 456],   // 出生即站在第一块黑砖(col6)上：不动就会自动融合，无威胁地教会"停下"这件事
       hard: [
         [0, 15, 46, 2], [0, 0, 1, 17], [45, 0, 1, 17]
       ],
@@ -275,7 +275,8 @@
     status: $('#status'), fps: $('#fps'),
     scrTitle: $('#scrTitle'), scrPause: $('#scrPause'), scrClear: $('#scrClear'),
     lvList: $('#lvList'), touch: $('#touch'),
-    clearMark: $('#clearMark'), btnNext: $('#btnNext')
+    clearMark: $('#clearMark'), btnNext: $('#btnNext'),
+    csTime: $('#csTime'), csBest: $('#csBest')
   };
 
   /* ------------------------- 状态 ------------------------- */
@@ -811,9 +812,10 @@
     updateHud(true);
   }
 
-  // 暴露致死时间：随进度收紧（越往后越短 = 越难）。第一关最松 ~1.0s，第三幕最硬 0.35s。
+  // 暴露致死时间：随进度收紧（越往后越短 = 越难）。第一关最松 ~1.0s，第五关 0.4s。
+  // 旧版 1.0→0.6 一次收紧 40% 并同时上激光，导致第一关到第二关难度跳变过陡；现改为 1.0→0.7→0.55→0.45→0.4。
   function exposureSec() {
-    return [1.0, 0.6, 0.5, 0.45, 0.4][levelIndex] || 0.5;
+    return [1.0, 0.7, 0.55, 0.45, 0.4][levelIndex] || 0.5;
   }
 
   function step(dt) {
@@ -1057,10 +1059,12 @@
     ];
     save.lastEvents = level.events3;
     save.depth = Math.max(save.depth, Math.min(LEVELS.length, levelIndex + 1));
-    const best = save.best[levelIndex];
-    if (!best || level.time < best) save.best[levelIndex] = level.time;
+    const prevBest = save.best[levelIndex];
+    const isRecord = !prevBest || level.time < prevBest;
+    if (isRecord) save.best[levelIndex] = level.time;
     save.unlocked = Math.max(save.unlocked, Math.min(LEVELS.length, levelIndex + 2));
     persist();
+    showClearStats(isRecord, sh !== null);
     el.hud.classList.add('hide');
     el.touch.classList.add('hide');
     el.scrClear.classList.add('hide');
@@ -2092,6 +2096,24 @@
     const m = Math.floor(s / 60);
     const ss = s - m * 60;
     return m + ':' + (ss < 10 ? '0' : '') + ss.toFixed(1);
+  }
+  // 过关成绩：本关用时 + 历史最好（破纪录时高亮脉冲）+ 三档表现
+  // 三档依次为：无痕（全程未被照亮）/ 无冲刺（没用过 dash）/ 新纪录
+  function showClearStats(isRecord, usedDash) {
+    if (el.csTime) el.csTime.textContent = fmtTime(level.time);
+    if (el.csBest) {
+      const b = save.best[levelIndex];
+      el.csBest.textContent = 'BEST ' + fmtTime(b != null ? b : level.time);
+      el.csBest.classList.toggle('new', !!isRecord);
+    }
+    if (el.clearMark) {
+      const dots = el.clearMark.children;
+      if (dots && dots.length >= 3) {
+        dots[0].classList.toggle('on', runClean);
+        dots[1].classList.toggle('on', !usedDash);
+        dots[2].classList.toggle('on', !!isRecord);
+      }
+    }
   }
   function buildLvPips() {
     if (!el.lvPips) return;
