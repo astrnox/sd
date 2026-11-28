@@ -504,7 +504,7 @@ ok(onCount >= 1, '三档表现至少点亮一项（点亮 ' + onCount + ' 项）
 
 console.log('\n[27] 美术资产：图像引用存在，Node 环境无 Image 时安全回退纯色');
 const artSrc = fs.readFileSync(path.join(ROOT, 'game.js'), 'utf8');
-for (const f of ['assets/wall-small.png', 'assets/brick-small.png', 'assets/ghost.png']) {
+for (const f of ['assets/wall-small.png', 'assets/brick-small.png', 'assets/ghost.png', 'assets/key.png', 'assets/warden.png']) {
   ok(artSrc.includes(f) && fs.existsSync(path.join(ROOT, f)), '图像引用与文件一致：' + f);
 }
 ok(typeof sandbox.Image === 'undefined', 'Node 沙箱无 Image（走纯色回退，无异常）');

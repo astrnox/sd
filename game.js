@@ -44,7 +44,7 @@
   const RAY_CONE = 130, RAY_POINT = 170;
 
   /* 美术图像资产（Build 2.2）：AI生成可平铺纹理，裁剪去水印；失败时回退PAL纯色，file://可用 */
-  const ART = { wall: null, brick: null, ghost: null, wallPat: null, brickPat: null };
+  const ART = { wall: null, brick: null, ghost: null, key: null, warden: null, wallPat: null, brickPat: null };
   function loadArt() {
     if (typeof Image === 'undefined') return;   // Node 无 Image：回退纯色
     const load = (src, key, pat) => {
@@ -59,6 +59,8 @@
     load('assets/wall-small.png', 'wall', 'wallPat');
     load('assets/brick-small.png', 'brick', 'brickPat');
     load('assets/ghost.png', 'ghost', null);   // 闭眼人形刻痕
+    load('assets/key.png', 'key', null);       // 记忆碎片
+    load('assets/warden.png', 'warden', null); // 看守灯头
   }
 
   // 瓦片材质
@@ -1521,15 +1523,16 @@
             ctx.fillStyle = PAL.hard;
             ctx.fillRect(px, py, TILE, TILE);
           }
+          // 砖块本体的体积感：顶面高光 + 左侧受光 + 右侧/底面阴影，让方块读成混凝土 slab
+          ctx.fillStyle = 'rgba(255,255,255,.10)'; ctx.fillRect(px, py, TILE, 2);
+          ctx.fillStyle = 'rgba(255,255,255,.05)'; ctx.fillRect(px, py + 2, 2, TILE - 4);
+          ctx.fillStyle = 'rgba(0,0,0,.16)'; ctx.fillRect(px + TILE - 2, py + 2, 2, TILE - 4);
+          ctx.fillStyle = 'rgba(0,0,0,.20)'; ctx.fillRect(px, py + TILE - 2, TILE, 2);
           if (!above) {                       // 只有暴露的顶面才有亮边与细节
             ctx.fillStyle = PAL.hardTop;
             ctx.fillRect(px, py, TILE, 3);
             ctx.fillStyle = PAL.hardLine;
             ctx.fillRect(px + 6, py + 12, TILE - 12, 1);
-          }
-          if (!below) {
-            ctx.fillStyle = 'rgba(0,0,0,.22)';
-            ctx.fillRect(px, py + TILE - 2, TILE, 2);
           }
         } else {
           if (ART.brickPat) {
@@ -1539,6 +1542,11 @@
             ctx.fillStyle = PAL.soft;
             ctx.fillRect(px, py, TILE, TILE);
           }
+          // 黑砖体积感：顶面/左缘微亮，右缘/底面压暗，仍保持"能融进去"的深黑
+          ctx.fillStyle = 'rgba(255,255,255,.055)'; ctx.fillRect(px, py, TILE, 1.5);
+          ctx.fillStyle = 'rgba(255,255,255,.035)'; ctx.fillRect(px, py + 1.5, 1.5, TILE - 3);
+          ctx.fillStyle = 'rgba(0,0,0,.28)'; ctx.fillRect(px + TILE - 1.5, py + 1.5, 1.5, TILE - 3);
+          ctx.fillStyle = 'rgba(0,0,0,.30)'; ctx.fillRect(px, py + TILE - 1.5, TILE, 1.5);
           // 砌块缝：顶边两端留断口 + 一条极淡竖缝，让连续黑带变成"一块块砖"
           ctx.fillStyle = 'rgba(255,255,255,.05)';
           ctx.fillRect(px, py, 1, TILE);
@@ -1722,6 +1730,13 @@
       ctx.save();
       ctx.globalAlpha = vis;
       ctx.translate(kx, y);
+      if (ART.key && ART.key.complete && ART.key.naturalWidth) {
+        // 真实碎片图像：黑底在 screen 混合下发黑，用 lighter 让碎片发光、黑底透明
+        ctx.globalCompositeOperation = 'lighter';
+        const kh = s * 3.4, kw = kh * ART.key.naturalWidth / ART.key.naturalHeight;
+        ctx.drawImage(ART.key, -kw / 2, -kh / 2, kw, kh);
+        ctx.globalCompositeOperation = 'source-over';
+      } else {
       ctx.fillStyle = 'rgba(244,246,248,.94)';
       ctx.fillRect(-s, -s, s * 2, s * 2);
       ctx.fillStyle = 'rgba(255,255,255,.65)';
@@ -1732,6 +1747,7 @@
       ctx.strokeStyle = 'rgba(0,0,0,.45)';
       ctx.lineWidth = 1;
       ctx.strokeRect(-s - 0.5, -s - 0.5, s * 2 + 1, s * 2 + 1);
+      }
       ctx.restore();
     }
   }
@@ -2041,6 +2057,23 @@
      不画眼白、不画高光——一旦可爱化，冷酷感就没了。 */
   function drawWarden(x, y, ang, contract) {
     if (!FX.warden) { drawBulb(x, y); return; }
+    if (ART.warden && ART.warden.complete && ART.warden.naturalWidth) {
+      // 看守灯头：真实工业摄像头图像。黑底在 lighter 混合下透明，白瞳保留
+      const d = contract ? 34 : 42;
+      lctx.globalCompositeOperation = 'source-over';
+      lctx.globalAlpha = 0.96;
+      lctx.drawImage(ART.warden, x - d / 2, y - d / 2, d, d);
+      lctx.globalAlpha = 1;
+      // 瞳仁朝视线方向，读成"在看"
+      const pr = contract ? 3.4 : 4.6;
+      lctx.fillStyle = '#ffffff';
+      lctx.beginPath(); lctx.arc(x + Math.cos(ang) * (d * 0.09), y + Math.sin(ang) * (d * 0.09), pr * 0.5, 0, Math.PI * 2); lctx.fill();
+      lctx.globalCompositeOperation = 'lighter';
+      const gg = lctx.createRadialGradient(x, y, 0, x, y, 28);
+      gg.addColorStop(0, 'rgba(255,255,255,.28)'); gg.addColorStop(1, 'rgba(255,255,255,0)');
+      lctx.fillStyle = gg; lctx.beginPath(); lctx.arc(x, y, 28, 0, Math.PI * 2); lctx.fill();
+      return;
+    }
     const g = lctx.createRadialGradient(x, y, 0, x, y, 26);
     g.addColorStop(0, 'rgba(255,255,255,.95)');
     g.addColorStop(0.45, 'rgba(255,255,255,.30)');
