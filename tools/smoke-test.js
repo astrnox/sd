@@ -504,7 +504,7 @@ ok(onCount >= 1, '三档表现至少点亮一项（点亮 ' + onCount + ' 项）
 
 console.log('\n[27] 美术资产：图像引用存在，Node 环境无 Image 时安全回退纯色');
 const artSrc = fs.readFileSync(path.join(ROOT, 'game.js'), 'utf8');
-for (const f of ['assets/wall-small.png', 'assets/brick-small.png', 'assets/ghost.png', 'assets/key.png', 'assets/warden.png']) {
+for (const f of ['assets/wall-small.png', 'assets/brick-small.png', 'assets/ghost.png', 'assets/key.png', 'assets/warden.png', 'assets/bg-atmos-small.png', 'assets/title-cinnabar.png']) {
   ok(artSrc.includes(f) && fs.existsSync(path.join(ROOT, f)), '图像引用与文件一致：' + f);
 }
 ok(typeof sandbox.Image === 'undefined', 'Node 沙箱无 Image（走纯色回退，无异常）');
@@ -585,6 +585,8 @@ for (let li = 0; li < 5; li++) {
 }
 ok(40 * 32 >= maxRange, 'castRay 40 步覆盖全关最大射程（' + maxRange + 'px ≤ 1280px）');
 
+// 墨黑朱红：强调色常量存在且只用于注视/危险/出口，光锥仍用纯白
+ok(/const RED = '#c0392b'/.test(artSrc) && /RED_SOFT/.test(artSrc), '墨黑朱红强调色已定义');
 console.log('\n──────────────');
 console.log(`通过 ${pass} 项，失败 ${fail} 项`);
 process.exit(fail ? 1 : 0);

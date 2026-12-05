@@ -11,3 +11,6 @@ Desktop.ini
 .DS_Store
 *.swp
 *~
+
+# Art direction proposals (reference only, not shipped with the game)
+art-style-proposals/

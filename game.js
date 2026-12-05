@@ -1,5 +1,5 @@
 /* =========================================================
-   查无此人 · NO SUCH PERSON —— 纯前端光影潜行游戏 (Build 2.4)
+   查无此人 · NO SUCH PERSON —— 纯前端光影潜行游戏 (Build 2.5 · 墨黑朱红)
    主题 v4.0：被统计抹除的人——活着，但不在任何记录里。
    核心：静止贴黑砖即"抹除可识别性"；注视者因你消失而愣住；出口即登记。
 
@@ -52,10 +52,13 @@
     softLine: 'rgba(255,255,255,.05)',
     player: '#000000'
   };
+  // 墨黑朱红（Build 2.5）：单色世界里唯一强调色，只给"注视者的眼/危险/出口信号"。
+  // 光锥本身保持纯白——白=注视是核心语义，不能被强调色污染。
+  const RED = '#c0392b', RED_SOFT = 'rgba(192,57,43,';
   const RAY_CONE = 64, RAY_POINT = 72;
 
   /* 美术图像资产（Build 2.2）：AI生成可平铺纹理，裁剪去水印；失败时回退PAL纯色，file://可用 */
-  const ART = { wall: null, brick: null, ghost: null, key: null, warden: null, bg: null, wallPat: null, brickPat: null };
+  const ART = { wall: null, brick: null, ghost: null, key: null, warden: null, bg: null, title: null, wallPat: null, brickPat: null };
   function loadArt() {
     if (typeof Image === 'undefined') return;   // Node 无 Image：回退纯色
     const load = (src, key, pat) => {
@@ -73,6 +76,7 @@
     load('assets/key.png', 'key', null);       // 记忆碎片
     load('assets/warden.png', 'warden', null); // 看守灯头
     load('assets/bg-atmos-small.png', 'bg', null); // 标题页氛围远景（不在游戏内每帧绘制）
+    load('assets/title-cinnabar.png', 'title', null); // A 墨黑朱红标题图：废墟 + 唯一红眼
   }
 
   // 瓦片材质
@@ -1879,10 +1883,10 @@
       ctx.translate(e.x + e.w / 2, e.y + e.h / 2 + 2);
       const bright = 0.55 + 0.35 * pulse;
       if (sig === 'seen') {
-        // 睁眼：一个亮瞳 + 外圈，呼应"成为灯"
-        ctx.fillStyle = 'rgba(255,255,255,' + bright + ')';
+        // 睁眼：朱红亮瞳 + 外圈——"成为灯"= 成为注视者，与看守红眼同源
+        ctx.fillStyle = RED_SOFT + bright + ')';
         ctx.beginPath(); ctx.arc(0, 0, 4.2, 0, Math.PI * 2); ctx.fill();
-        ctx.strokeStyle = 'rgba(255,255,255,' + (bright * 0.8) + ')';
+        ctx.strokeStyle = RED_SOFT + (bright * 0.8) + ')';
         ctx.lineWidth = 1;
         ctx.beginPath(); ctx.arc(0, 0, 7, 0, Math.PI * 2); ctx.stroke();
       } else {
@@ -1952,7 +1956,7 @@
     }
 
     if (p.exposure > 0.02) {
-      ctx.strokeStyle = 'rgba(255,' + Math.round(200 - p.exposure * 90) + ',' + Math.round(140 - p.exposure * 90) + ',' + (0.25 + p.exposure * 0.75) + ')';
+      ctx.strokeStyle = RED_SOFT + (0.25 + p.exposure * 0.75) + ')';   // 危险 = 唯一朱红
       ctx.lineWidth = 1.4;
       roundRect(X + 0.5, Y + 0.5, W - 1, H - 1, rad);
       ctx.stroke();
@@ -2006,7 +2010,7 @@
     if (p.exposure > 0.02 && !p.merged) {
       ctx.beginPath();
       ctx.arc(cx, cy, 24, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * p.exposure);
-      ctx.strokeStyle = 'rgba(255,' + Math.round(210 - 90 * p.exposure) + ',' + Math.round(150 - 90 * p.exposure) + ',' + (0.35 + 0.55 * p.exposure) + ')';
+      ctx.strokeStyle = RED_SOFT + (0.35 + 0.55 * p.exposure) + ')';   // 暴露环 = 唯一朱红
       ctx.lineWidth = 2;
       ctx.stroke();
     }
@@ -2124,13 +2128,17 @@
       lctx.globalAlpha = 0.96;
       lctx.drawImage(ART.warden, x - d / 2, y - d / 2, d, d);
       lctx.globalAlpha = 1;
-      // 瞳仁朝视线方向，读成"在看"
+      // 唯一的朱红：注视者的瞳仁。图像自带白瞳，这里用红瞳覆盖在正中，读成"它在看你"。
       const pr = contract ? 3.4 : 4.6;
-      lctx.fillStyle = '#ffffff';
-      lctx.beginPath(); lctx.arc(x + Math.cos(ang) * (d * 0.09), y + Math.sin(ang) * (d * 0.09), pr * 0.5, 0, Math.PI * 2); lctx.fill();
+      const ex = x + Math.cos(ang) * (d * 0.09), ey = y + Math.sin(ang) * (d * 0.09);
+      const rg = lctx.createRadialGradient(ex, ey, 0, ex, ey, pr * 2.4);
+      rg.addColorStop(0, RED_SOFT + '1)'); rg.addColorStop(1, RED_SOFT + '0)');
+      lctx.fillStyle = rg; lctx.beginPath(); lctx.arc(ex, ey, pr * 2.4, 0, Math.PI * 2); lctx.fill();
+      lctx.fillStyle = RED;
+      lctx.beginPath(); lctx.arc(ex, ey, pr * 0.6, 0, Math.PI * 2); lctx.fill();
       lctx.globalCompositeOperation = 'lighter';
       const gg = lctx.createRadialGradient(x, y, 0, x, y, 28);
-      gg.addColorStop(0, 'rgba(255,255,255,.28)'); gg.addColorStop(1, 'rgba(255,255,255,0)');
+      gg.addColorStop(0, 'rgba(255,255,255,.22)'); gg.addColorStop(1, 'rgba(255,255,255,0)');
       lctx.fillStyle = gg; lctx.beginPath(); lctx.arc(x, y, 28, 0, Math.PI * 2); lctx.fill();
       return;
     }
@@ -2150,8 +2158,8 @@
     lctx.lineWidth = 1.2;
     lctx.beginPath(); lctx.arc(x, y, r, 0, Math.PI * 2); lctx.stroke();
 
-    // 瞳仁朝视线方向偏移一点点，就读成"在看"
-    lctx.fillStyle = '#ffffff';
+    // 瞳仁朝视线方向偏移一点点——唯一的朱红
+    lctx.fillStyle = RED;
     lctx.beginPath();
     lctx.arc(x + Math.cos(ang) * (r * 0.34), y + Math.sin(ang) * (r * 0.34), r * 0.3, 0, Math.PI * 2);
     lctx.fill();
@@ -2270,10 +2278,12 @@
   const bgBlocks = [];
   for (let i = 0; i < 16; i++) bgBlocks.push({ x: rnd(0, VIEW_W), y: rnd(0, VIEW_H), s: rnd(10, 54), v: rnd(4, 16), a: rnd(0.02, 0.07) });
   function drawTitleBackdrop() {
-    // 氛围远景图：混凝土隧道 + 末端冷光，只在标题页绘制一次，不进游戏内每帧循环
-    if (ART.bg && ART.bg.complete && ART.bg.naturalWidth) {
-      ctx.drawImage(ART.bg, 0, 0, VIEW_W, VIEW_H);
-      ctx.fillStyle = 'rgba(10,12,15,.35)';   // 压暗，让标题按钮可读
+    // 标题背景：A 墨黑朱红（废墟 + 唯一红眼）优先；旧氛围隧道图回退
+    const bgImg = (ART.title && ART.title.complete && ART.title.naturalWidth) ? ART.title
+      : ((ART.bg && ART.bg.complete && ART.bg.naturalWidth) ? ART.bg : null);
+    if (bgImg) {
+      ctx.drawImage(bgImg, 0, 0, VIEW_W, VIEW_H);
+      ctx.fillStyle = 'rgba(10,12,15,.28)';   // 压暗，让标题按钮可读
       ctx.fillRect(0, 0, VIEW_W, VIEW_H);
     }
     for (let i = 0; i < bgBlocks.length; i++) {
